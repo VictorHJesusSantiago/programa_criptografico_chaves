@@ -79,5 +79,6 @@ Thumbs.db
 # Java
 target/
 build/
+dist/
 *.class
 .gradle/
