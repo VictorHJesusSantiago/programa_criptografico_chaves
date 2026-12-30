@@ -346,7 +346,7 @@ programa_criptografico_chaves/
     ├── 📄 manifest.mf                    # Stub de manifest do JAR (Main-Class injetado pelo build)
     │
     ├── 📂 src/
-    │   ├── 📄 CifraHibrida.java          # ★ Motor criptográfico — geração de chaves, cifrar(), decifrar() (113 linhas)
+    │   ├── 📄 CifraHibrida.java          # ★ Motor criptográfico — geração de chaves, cifrar(), decifrar()
     │   └── 📄 CifraHibridaGUI.java       # ★ GUI Swing — JFrame, abas, manipuladores de eventos (249 linhas)
     │
     ├── 📂 nbproject/
@@ -364,7 +364,7 @@ programa_criptografico_chaves/
 ```
 
 > [!NOTE]
-> `build/` e `dist/` são artefatos gerados, não código-fonte. São recriados por `ant compile` / `ant jar` e podem ser apagados com segurança via `ant clean`. Não existe pasta `test/`, apesar de `nbproject/project.properties` declarar `test.src.dir=test` — o diretório nunca foi criado, portanto não há testes automatizados ainda. Ver [Testes Automatizados](#-testes-automatizados).
+> `build/` e `dist/` contêm saídas geradas. O teste de console fica em `teste_cripto/test/CifraHibridaTest.java`.
 
 ---
 
@@ -377,7 +377,7 @@ programa_criptografico_chaves/
 
 ### 🔐 CifraHibrida — Motor Criptográfico Híbrido
 
-`CifraHibrida.java` é todo o núcleo criptográfico da aplicação: 113 linhas, uma classe pública, uma classe interna estática, seis métodos ao todo (construtor, `cifrar`, `decifrar`, `getChaveSessaoCifrada`/`getIv`/`getTextoCifrado` no tipo interno, mais os dois auxiliares hex estáticos).
+`CifraHibrida.java` gera o par RSA, envelopa e desenvelopa a chave de sessão, valida as entradas cifradas e fornece o codec hexadecimal.
 
 | Responsabilidade | Implementação |
 |-----------------|-----------------|
@@ -436,10 +436,10 @@ Dois métodos utilitários `public static` em `CifraHibrida`, usados tanto pela 
 | Método | Assinatura | Comportamento |
 |--------|-----------|-----------|
 | `bytesParaHex` | `static String bytesParaHex(byte[] bytes)` | Anexa `String.format("%02X", b)` para cada byte — maiúsculo, sem separadores |
-| `hexParaBytes` | `static byte[] hexParaBytes(String hex)` | Analisa dois caracteres hex por byte de saída via `Character.digit(c, 16)`; assume entrada bem formada e de comprimento par |
+| `hexParaBytes` | `static byte[] hexParaBytes(String hex)` | Decodifica pares hexadecimais ASCII e rejeita comprimento ímpar e caracteres fora de `0–9`, `A–F` e `a–f`. |
 
 > [!NOTE]
-> `hexParaBytes` não realiza validação de comprimento ou de conjunto de caracteres. Uma string de comprimento ímpar ou não-hexadecimal lança uma exceção não verificada (`StringIndexOutOfBoundsException` ou um valor de byte malformado), capturada apenas pelo `catch (Exception ex)` amplo em `acaoDecifrar()`.
+> `hexParaBytes` lança `IllegalArgumentException` para hex malformado. A aba de decifragem exibe a mensagem da validação.
 
 ---
 
@@ -465,7 +465,7 @@ Dois métodos utilitários `public static` em `CifraHibrida`, usados tanto pela 
 | RN-04 | Toda cifragem usa uma chave AES-128 nova e de uso único | `KeyGenerator.getInstance("AES").init(128)` dentro de `cifrar()`, chamado a cada invocação |
 | RN-05 | Toda cifragem usa um IV novo e aleatório de 12 bytes | `SecureRandom.nextBytes(iv)` dentro de `cifrar()` |
 | RN-06 | A chave AES nunca é transmitida ou exibida em texto claro | Apenas `chaveSessaoCifrada` (a forma envelopada em RSA) sai de `cifrar()` |
-| RN-07 | O texto claro deve ser codificável em UTF-8 | `textoClaro.getBytes("UTF-8")` — lança exceção em falha de codificação (praticamente nunca ocorre para `String`) |
+| RN-07 | Texto claro usa UTF-8 | `textoClaro.getBytes(StandardCharsets.UTF_8)` |
 
 ### 🔓 Regras de Decifragem
 
@@ -506,7 +506,7 @@ Dois métodos utilitários `public static` em `CifraHibrida`, usados tanto pela 
 | **RF-18** | O sistema deve encerrar o processo se a geração do par de chaves falhar na inicialização | 🟡 Média | ✅ Implementado |
 | **RF-19** | O sistema deve rodar como um JAR executável autônomo com `Main-Class: CifraHibridaGUI` | 🔴 Alta | ✅ Implementado |
 | **RF-20** | O sistema deve persistir a chave de criptografia entre reinicializações da aplicação | 🟢 Baixa | ⬜ Planejado |
-| **RF-21** | O sistema deve validar a entrada hexadecimal antes de tentar decodificá-la | 🟡 Média | ⬜ Planejado |
+| **RF-21** | O sistema deve validar a entrada hexadecimal antes de tentar decodificá-la | 🟡 Média | ✅ Implementado |
 | **RF-22** | O sistema deve suportar salvar a saída cifrada em um arquivo | 🟢 Baixa | ⬜ Planejado |
 
 ---
@@ -726,7 +726,7 @@ stateDiagram-v2
 
 | Controle | Implementação | Efeito |
 |---------|---------------|--------|
-| 🔑 **Tamanho de chave assimétrica forte** | RSA `initialize(2048)` | Atende ao mínimo atualmente recomendado (2026) para robustez RSA |
+| 🔑 **Tamanho da chave RSA** | RSA `initialize(2048)` | Gera o par RSA de 2048 bits da sessão |
 | 🎁 **Padding OAEP, não PKCS#1 v1.5** | `RSA/ECB/OAEPWithSHA-256AndMGF1Padding` | Resistente a ataques de oráculo de padding no estilo Bleichenbacher, que afetam o PKCS#1 v1.5 bruto |
 | 🔒 **Criptografia simétrica autenticada** | `AES/GCM/NoPadding`, tag de 128 bits | Confidencialidade e integridade/autenticidade em uma única primitiva; adulteração é detectada, não decifrada silenciosamente |
 | 🎲 **IV novo a cada cifragem** | `SecureRandom` gera um novo IV de 12 bytes dentro de cada chamada a `cifrar()` | Evita o modo de falha catastrófico de reuso de nonce do AES-GCM |
@@ -745,7 +745,7 @@ stateDiagram-v2
 | 🗝️ **O par de chaves RSA nunca é persistido** | O texto cifrado em uma sessão fica **permanentemente indecifrável** após o fechamento da aplicação, a menos que o usuário tenha salvo manualmente a chave envelopada em hex junto com uma chave privada exportada separadamente (o que a GUI não oferece forma de fazer) | Adicionar exportação/importação explícita de chaves (ex.: arquivos PEM PKCS#8/X.509, opcionalmente cifrados com senha) |
 | 🔄 **Um novo par de chaves é gerado a cada início** | Dados cifrados na sessão A nunca podem ser decifrados na sessão B, mesmo pelo mesmo usuário na mesma máquina, porque `chavePrivada` é regenerada do zero | Carregar um par de chaves persistido na inicialização, em vez de sempre chamar `generateKeyPair()` |
 | 🕵️ **Sem autenticação da chave pública RSA** | A GUI nunca exibe uma impressão digital (fingerprint) de `chavePublica`; o usuário não tem como verificar contra qual par de chaves um determinado texto cifrado foi cifrado, caso múltiplas sessões ou máquinas estejam envolvidas | Exibir uma impressão digital SHA-256 da chave pública na UI, para verificação fora de banda |
-| 🧪 **Sem validação da entrada hex antes da decodificação** | `hexParaBytes` em entrada malformada (comprimento ímpar, caracteres não hexadecimais) lança uma exceção não verificada, capturada apenas pelo `catch (Exception ex)` amplo em `acaoDecifrar()` | Validar com uma regex (`^[0-9A-Fa-f]+$` e comprimento par) antes de chamar `hexParaBytes`, com uma mensagem específica ao usuário |
+| 🧪 Diálogo de decifragem genérico | O parser verifica a entrada hexadecimal | Melhorar as mensagens por campo. |
 | 📋 **Texto claro e cifrado passam por `JTextArea` / área de transferência do Swing** | Se o usuário copiar a saída hex para compartilhá-la, a chave AES envelopada e o texto cifrado podem ser retidos no histórico da área de transferência do SO ou colados acidentalmente em outro lugar | Documentar isso em um aviso na UI; evitar esse padrão para qualquer segredo real |
 | 🧵 **Sem zeragem de memória do material de chave** | Os `byte[]` que sustentam a chave AES e os componentes da chave privada RSA são deixados para o coletor de lixo, não são explicitamente apagados | Usar `Arrays.fill(sensitiveArray, (byte) 0)` após o uso, onde a superfície da API permitir |
 | ⚖️ **A nomenclatura "RSA/ECB/..." é uma convenção Java/JCE, não um ECB literal de cifra de bloco** | A palavra "ECB" na string de transformação pode levar um leitor a pensar que o RSA está sendo usado no modo de bloco ECB; na JCE, "ECB" aqui é um espaço reservado obrigatório, mas sem significado, para o campo de modo do RSA, e o OAEP é o padding real e seguro em vigor | Nenhuma correção técnica necessária; documentar a nomenclatura claramente (como feito aqui) para não confundir com AES-ECB, que é genuinamente inseguro |
@@ -768,7 +768,7 @@ java -version         # esperado 17+
 javac -version        # esperado 17+
 
 # Apache Ant (empacotado com o NetBeans, ou instale separadamente)
-ant -version           # esperado Ant 1.9+
+ant -version           # esperado Ant 1.10.0+
 
 # Opcional: Apache NetBeans IDE para uma experiência gráfica de build/execução/depuração
 ```
@@ -820,10 +820,10 @@ java -cp build/classes CifraHibridaGUI
 | Alvo | Finalidade |
 |--------|---------|
 | `ant compile` | Compila `src/*.java` em `build/classes` |
-| `ant` (padrão) | Constrói o projeto (equivalente a `ant compile`) |
+| `ant` (padrão) | Executa os alvos gerados `test`, `jar` e `javadoc`. |
 | `ant jar` | Produz `dist/teste_cripto.jar` com `Main-Class: CifraHibridaGUI` |
 | `ant run` | Compila (se necessário) e lança `CifraHibridaGUI` |
-| `ant test` | Executa o conjunto de fontes `test/` (atualmente ausente) — ver [Testes Automatizados](#-testes-automatizados) |
+| `ant test` | Executa o alvo gerado de testes. O teste de console existente usa os comandos abaixo. |
 | `ant clean` | Apaga os diretórios `build/` e `dist/` |
 | `ant javadoc` | Gera documentação de API em `dist/javadoc/` |
 | `ant debug` | Lança sob uma conexão de depurador (`nbproject/build-impl.xml`) |
@@ -837,7 +837,7 @@ java -cp build/classes CifraHibridaGUI
 | `javac.source` / `javac.target` | `17` / `17` | `nbproject/project.properties` |
 | `source.encoding` | `UTF-8` | `nbproject/project.properties` |
 | `src.dir` | `src` | `nbproject/project.properties` |
-| `test.src.dir` | `test` (declarado, pasta ausente) | `nbproject/project.properties` |
+| `test.src.dir` | `test` | `nbproject/project.properties` |
 | `dist.jar` | `dist/teste_cripto.jar` | `nbproject/project.properties` |
 | `manifest.file` | `manifest.mf` | `nbproject/project.properties` |
 | `javac.classpath` | *(vazio)* — zero dependências externas | `nbproject/project.properties` |
@@ -851,50 +851,15 @@ java -cp build/classes CifraHibridaGUI
 <details>
 <summary>▶️ <strong>Clique para expandir / recolher esta seção</strong></summary>
 
-> [!IMPORTANT]
-> **Nenhum teste automatizado existe atualmente neste projeto.** `nbproject/project.properties` declara `test.src.dir=test` e o `build-impl.xml` gerado pelo Ant expõe um alvo `ant test`, mas o diretório `teste_cripto/test/` nunca foi criado. Executar `ant test` hoje não executa nenhum teste, pois não há nada para compilar ou rodar. Isso é declarado explicitamente, conforme o padrão de documentação do projeto, junto com uma proposta de suíte abaixo.
+O workflow de CI compila e executa `CifraHibridaTest.java` diretamente em Java 17. O teste cobre o ciclo completo em UTF-8, os tamanhos do nonce e da chave envelopada e o codec hexadecimal.
 
-### Arquitetura de Testes (Proposta)
-
-```mermaid
-flowchart TB
-    subgraph UNIT["🖥️ Testes Unitários Propostos — teste_cripto/test"]
-        U1["CifraHibridaTest.java\n─────────────\nJUnit 5 (ou 4)\nSem dependência de Swing\nTesta CifraHibrida diretamente"]
-    end
-    subgraph CASES["🧪 Casos de Teste Candidatos"]
-        C1["Ciclo completo: cifrar depois decifrar\nrecupera o texto claro original"]
-        C2["Duas chamadas a cifrar() no mesmo\ntexto claro produzem IV e texto cifrado diferentes"]
-        C3["Adulterar um byte de textoCifrado\nfaz decifrar() lançar exceção"]
-        C4["hexParaBytes(bytesParaHex(x)) == x\nidentidade no ciclo"]
-        C5["decifrar() com par de chaves de outra\ninstância de CifraHibrida falha"]
-    end
-    subgraph RUNNER["⚙️ Execução"]
-        R1["JUnit (via alvo ant test\nassim que a dependência for adicionada)"]
-    end
-
-    U1 --> C1 & C2 & C3 & C4 & C5
-    U1 --> R1
-
-    style UNIT fill:#1e3a5f,color:#fff
-    style CASES fill:#1a3a1a,color:#fff
-    style RUNNER fill:#3a2a1a,color:#fff
-```
-
-| Conjunto de fontes | Localização | Status |
-|------------|----------|--------|
-| Testes unitários | `teste_cripto/test/CifraHibridaTest.java` | ⬜ Ausente — proposto |
-| Alvo Ant | `ant test` (gerado por `build-impl.xml`) | ⚠️ Conectado, mas sem nada para executar |
-
-### Executando os Testes
+### Executar o teste de console
 
 ```bash
-# Uma vez que um diretório test/ e uma dependência JUnit sejam adicionados a
-# nbproject/project.properties (javac.test.classpath):
 cd teste_cripto
-ant test
-
-# Local do relatório HTML (uma vez populado):
-# build/test/results/
+mkdir -p build/classes
+javac -encoding UTF-8 -d build/classes src/*.java test/CifraHibridaTest.java
+java -cp build/classes CifraHibridaTest
 ```
 
 ### Checklist de Aceitação Manual
@@ -926,7 +891,6 @@ ant test
 | Métrica | Valor |
 |--------|-------|
 | Arquivos-fonte Java | 2 (`CifraHibrida.java`, `CifraHibridaGUI.java`) |
-| Linhas de Java (`CifraHibrida.java`) | 113 |
 | Linhas de Java (`CifraHibridaGUI.java`) | 249 |
 | Classes públicas | 2 (mais 1 classe interna estática, `DadosCifrados`) |
 | Dependências externas em runtime | 0 (`javac.classpath` está vazio) |
@@ -934,7 +898,7 @@ ant test
 | Tamanho da chave AES | 128 bits |
 | Tamanho do IV GCM | 12 bytes (96 bits) |
 | Tamanho da tag de autenticação GCM | 128 bits |
-| Arquivos de teste automatizado | 0 |
+| Arquivos de teste automatizado | 1 |
 
 ### Sinais em Tempo de Execução
 
@@ -968,7 +932,7 @@ java -verbose:class -jar teste_cripto/dist/teste_cripto.jar
 | Geração do par de chaves RSA falha na inicialização | `NoSuchAlgorithmException` (inesperado em um JDK padrão) | "Erro ao iniciar o sistema de criptografia: ..." + processo encerra |
 | Texto claro vazio ao cifrar | *(tratado antes de qualquer exceção)* | "Digite um texto para cifrar." |
 | Campo vazio ao decifrar | *(tratado antes de qualquer exceção)* | "Preencha todos os campos com os dados cifrados." |
-| Entrada hex malformada | `StringIndexOutOfBoundsException` ou similar | "Erro ao decifrar: ..." |
+| Entrada hex malformada | `IllegalArgumentException` | "Erro ao decifrar: ..." |
 | Texto cifrado adulterado ou chave errada | `AEADBadTagException` | "Erro ao decifrar: ..." |
 | Falha ao desenvelopar RSA (par de chaves errado) | `BadPaddingException` | "Erro ao decifrar: ..." |
 
@@ -988,17 +952,17 @@ java -verbose:class -jar teste_cripto/dist/teste_cripto.jar
 |----------|-------|--------|
 | 🔑 **Sem persistência de chave** | O par de chaves RSA existe apenas na memória do processo e é perdido ao sair | ⚠️ Aberto — adicionar exportação/importação de arquivo PKCS#8/X.509 |
 | 🔄 **Sem decifragem entre sessões** | O texto cifrado de uma execução não pode ser decifrado em uma execução posterior, por design | ➕ Intencional (escopo atual), mas ver mitigação em Segurança |
-| 🧪 **Sem testes automatizados** | Diretório `test/` declarado, mas nunca criado | ⚠️ Aberto — ver [Testes Automatizados](#-testes-automatizados) para uma suíte proposta |
-| 🧾 **Sem validação da entrada hex** | Hex malformado chega a `hexParaBytes` sem verificação, produzindo um erro genérico | ⚠️ Aberto — adicionar pré-validação por regex com mensagem específica |
+| 🧪 Cobertura automatizada limitada | O teste de console cobre o ciclo completo e parâmetros básicos | Adicionar casos de ciphertext adulterado, hex inválido e chave RSA diferente. |
+| 🧾 Diálogo de decifragem genérico | O parser verifica a entrada hexadecimal | Melhorar as mensagens por campo. |
 | 🌍 **Strings da UI fixas em português** | Todos os rótulos e diálogos são literais em português dentro de `CifraHibridaGUI.java` | ⚠️ Aberto — externalizar para um `ResourceBundle` para i18n |
 | 🧵 **Sem zeragem explícita do material de chave** | Os arrays de bytes que armazenam bytes de chave AES/RSA são deixados para o GC | ⚠️ Aberto — `Arrays.fill(..., (byte) 0)` onde a API da JCE permitir |
 | 🔍 **Sem exibição de impressão digital da chave pública** | O usuário não consegue verificar a qual par de chaves um texto cifrado pertence | ⚠️ Aberto — exibir impressão digital SHA-256 na UI |
 | 📋 **Exposição pela área de transferência** | Os campos hex são copiáveis, então segredos podem parar no histórico da área de transferência | ➕ Intencional (necessário para o fluxo de demonstração), documentar como ressalva |
 | 🖥️ **Design de janela única, usuário único** | Sem suporte a múltiplos documentos, múltiplos usuários, ou troca de sessão | ➕ Intencional — corresponde ao escopo didático do projeto |
-| 🔧 **Sem dependência Ant para um framework de testes** | `javac.classpath` está vazio, então o JUnit ainda não está conectado ao `ant test` | ⚠️ Aberto — adicionar referência ao JAR do JUnit para habilitar a suíte de testes proposta |
+| 🔧 **Integração com Ant** | O teste de console roda diretamente em Java 17 | Integrar ao alvo Ant para unificar os comandos locais e de CI |
 
 > [!TIP]
-> A melhoria de maior valor é adicionar **persistência do par de chaves RSA** (exportar o par de chaves para arquivos PEM PKCS#8/X.509 sob demanda, e carregá-los na inicialização se presentes). Essa única mudança remove o comportamento mais confuso enfrentado por novos usuários — "por que não consigo decifrar o que acabei de cifrar depois de reiniciar?" — e é um pré-requisito natural para adicionar posteriormente validação de entrada hex e exibição de impressão digital da chave pública.
+> O armazenamento futuro exigiria importação e exportação protegidas da chave privada RSA. O programa atual é uma demonstração para uso numa única sessão.
 
 </details>
 
